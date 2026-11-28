@@ -21,6 +21,7 @@
 #include "../hardware/hardware_manager.h"
 #include "../logging/grind_logging.h"
 #include "../logging/diagnostic_log.h"
+#include "../ui/controllers/screensaver_controller.h"
 #include "../system/statistics_manager.h"
 #include "network_manager.h"
 #include "device_api.h"
@@ -468,7 +469,7 @@ void DeviceWebServer::configure_routes() {
             "\"network\":{\"state\":\"%s\",\"hostname\":\"%s\",\"ssid\":\"%s\",\"ip\":\"%s\",\"rssi\":%d},"
             "\"system\":{\"uptime_ms\":%lu,\"free_heap\":%u,\"free_internal_heap\":%u,"
             "\"largest_internal_block\":%u,\"free_psram\":%u},"
-            "\"display\":{\"panel_on\":%s,\"ui_calls\":%lu,\"refreshes\":%lu,\"flushes\":%lu},"
+            "\"display\":{\"panel_on\":%s,\"ui_calls\":%lu,\"refreshes\":%lu,\"flushes\":%lu,\"ui_stage\":%u,\"last_crash_stage\":%u,\"lv_assert\":\"%s\"},"
             "\"touch\":{\"initialized\":%s,\"recoveries\":%lu,\"last_touch_ms_ago\":%lu,\"consecutive_errors\":%u,"
             "\"chip_id\":\"0x%02X\",\"dev_mode\":\"0x%02X\",\"ctrl\":\"0x%02X\",\"pmode\":\"0x%02X\","
             "\"buf\":\"%02X %02X %02X %02X %02X\"},"
@@ -493,6 +494,9 @@ void DeviceWebServer::configure_routes() {
             static_cast<unsigned long>(disp_perf.ui_calls),
             static_cast<unsigned long>(disp_perf.refreshes),
             static_cast<unsigned long>(disp_perf.flushes),
+            static_cast<unsigned int>(diagnostic_get_ui_stage()),
+            static_cast<unsigned int>(diagnostic_get_last_boot_ui_stage()),
+            diagnostic_get_last_lv_assert(),
             touch_init ? "true" : "false",
             static_cast<unsigned long>(touch_recov),
             static_cast<unsigned long>(touch_last_ms),
@@ -886,6 +890,7 @@ void DeviceWebServer::configure_routes() {
                 }
                 state->success = LittleFS.rename(CLOCK_FONT_TEMP_FILENAME, CLOCK_FONT_FILENAME);
                 if (state->success) {
+                    ScreensaverController::invalidate_font_cache();
                     device_api.mark_settings_dirty();
                 } else {
                     LittleFS.remove(CLOCK_FONT_TEMP_FILENAME);
@@ -922,6 +927,7 @@ void DeviceWebServer::configure_routes() {
         }
         if (LittleFS.exists(CLOCK_FONT_FILENAME)) {
             LittleFS.remove(CLOCK_FONT_FILENAME);
+            ScreensaverController::invalidate_font_cache();
         }
         if (LittleFS.exists(CLOCK_FONT_TEMP_FILENAME)) {
             LittleFS.remove(CLOCK_FONT_TEMP_FILENAME);

@@ -5,6 +5,7 @@
 #endif
 #include "../config/constants.h"
 #include "../config/logging.h"
+#include "../logging/diagnostic_log.h"
 #include <Arduino.h>
 #include <LittleFS.h>
 #include <esp_heap_caps.h>
@@ -103,6 +104,12 @@ void DisplayManager::init() {
     
     // Initialize LVGL
     lv_init();
+#if !defined(SMART_GRIND_SIM)
+    lv_log_register_print_cb([](lv_log_level_t level, const char* buf) {
+        (void)level;
+        diagnostic_log_write(buf);
+    });
+#endif
     lv_tick_set_cb(millis_cb);
     
 #if HW_DISPLAY_VARIANT_V2
@@ -198,8 +205,11 @@ void DisplayManager::update() {
     if (!initialized) return;
 
     const uint32_t started_us = micros();
+    diagnostic_set_ui_stage(static_cast<uint8_t>(DiagnosticUiStage::TOUCH_UPDATE));
     touch_driver.update();
+    diagnostic_set_ui_stage(static_cast<uint8_t>(DiagnosticUiStage::LV_TIMER));
     lv_timer_handler();
+    diagnostic_set_ui_stage(static_cast<uint8_t>(DiagnosticUiStage::IDLE));
 
     const uint32_t now_ms = millis();
     metrics_window.ui_calls++;
@@ -348,8 +358,12 @@ void DisplayManager::display_flush_cb(lv_display_t* disp, const lv_area_t* area,
         lv_display_flush_ready(disp);
     }
 #else
-    if (!g_display_manager || !g_display_manager->gfx_device) return;
+    if (!g_display_manager || !g_display_manager->gfx_device) {
+        if (disp) lv_display_flush_ready(disp);
+        return;
+    }
 
+    diagnostic_set_ui_stage(static_cast<uint8_t>(DiagnosticUiStage::DISPLAY_FLUSH));
     const uint32_t flush_started_us = micros();
     uint32_t w = lv_area_get_width(area);
     uint32_t h = lv_area_get_height(area);
@@ -393,6 +407,7 @@ void DisplayManager::display_flush_cb(lv_display_t* disp, const lv_area_t* area,
     g_display_manager->metrics_window.flush_time_us += micros() - flush_started_us;
 
     lv_display_flush_ready(disp);
+    diagnostic_set_ui_stage(static_cast<uint8_t>(DiagnosticUiStage::LV_TIMER));
 #endif
 }
 

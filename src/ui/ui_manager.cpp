@@ -155,6 +155,7 @@ void UIManager::update() {
         const int prof = profile_controller ? profile_controller->get_current_profile() : 1;
         current_mode = profile_controller ? profile_controller->get_grind_mode() : GrindMode::WEIGHT;
         edit_target = get_current_profile_target(*profile_controller, current_mode);
+        ScreensaverController::invalidate_settings_cache();
         bool runtime_applied = refresh_auto_action_settings(true);
         runtime_applied = (screen_timeout_controller_ &&
             screen_timeout_controller_->apply_runtime_settings(true)) && runtime_applied;

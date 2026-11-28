@@ -1,5 +1,6 @@
 #include "touch_driver.h"
 #include "../config/logging.h"
+#include "../logging/diagnostic_log.h"
 #include <Arduino.h>
 #include "driver/gpio.h"
 #include "esp_err.h"
@@ -166,6 +167,7 @@ uint32_t TouchDriver::current_recovery_cooldown_ms() const {
 
 void TouchDriver::recover_i2c_bus(bool force_reinit) {
     (void)force_reinit;
+    diagnostic_set_ui_stage(static_cast<uint8_t>(DiagnosticUiStage::TOUCH_RECOVER));
     last_recovery_ms = millis();
     last_health_check_ms = last_recovery_ms;
     total_recoveries++;
@@ -199,6 +201,7 @@ void TouchDriver::recover_i2c_bus(bool force_reinit) {
     press_event_pending = false;
     last_touch.pressed = false;
     last_touch.just_pressed = false;
+    diagnostic_set_ui_stage(static_cast<uint8_t>(DiagnosticUiStage::TOUCH_UPDATE));
 }
 
 void TouchDriver::init() {
@@ -243,7 +246,13 @@ void TouchDriver::update() {
         uint8_t id_reg = 0xA8;
         uint8_t chip_id = 0;
         esp_err_t check_err = i2c_master_transmit_receive(device_handle, &id_reg, sizeof(id_reg), &chip_id, sizeof(chip_id), kTouchI2CTimeoutMs);
-        if (check_err != ESP_OK || chip_id == 0xFF || chip_id == 0x00) {
+#if defined(HW_TOUCH_RESET_PIN)
+        const bool chip_id_bad = (chip_id == 0xFF || chip_id == 0x00);
+#else
+        // V1 lacks a hardware TP_RST line and can read 0x00 on register 0xA8 even when alive.
+        const bool chip_id_bad = (chip_id == 0xFF);
+#endif
+        if (check_err != ESP_OK || chip_id_bad) {
             LOG_BLE("[TOUCH] Health check failed (%s, id=0x%02X); recovering\n",
                     esp_err_to_name(check_err), chip_id);
             recover_i2c_bus(true);

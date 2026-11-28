@@ -4,6 +4,7 @@
 #include "../../system/screensaver_settings.h"
 #include "../../network/gaggimate_status_client.h"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <time.h>
@@ -28,15 +29,27 @@ ScreensaverController::ScreensaverController()
     memset(&image_dsc_, 0, sizeof(image_dsc_));
 }
 
-static bool s_image_dirty_ = false;
+static std::atomic<bool> s_image_dirty_{false};
+static std::atomic<bool> s_font_dirty_{false};
+static std::atomic<bool> s_settings_dirty_{true};
 
 ScreensaverController::~ScreensaverController() {
     hide();
     free_image();
+    free_custom_font();
 }
 
 void ScreensaverController::invalidate_image_cache() {
-    s_image_dirty_ = true;
+    s_image_dirty_.store(true);
+}
+
+void ScreensaverController::invalidate_font_cache() {
+    s_font_dirty_.store(true);
+    s_settings_dirty_.store(true);
+}
+
+void ScreensaverController::invalidate_settings_cache() {
+    s_settings_dirty_.store(true);
 }
 
 bool ScreensaverController::has_image() const {
@@ -160,7 +173,7 @@ String ScreensaverController::selected_clock_size() const {
     if (!preferences.begin("screensaver", true)) return "auto";
     const String sz = preferences.getString("clock_size", "auto");
     preferences.end();
-    if (sz == "small" || sz == "medium" || sz == "large" || sz == "xlarge" || sz == "huge" || sz == "auto") {
+    if (sz == "small" || sz == "medium" || sz == "large" || sz == "xlarge" || sz == "huge" || sz == "custom" || sz == "auto") {
         return sz;
     }
     return "auto";
@@ -176,6 +189,9 @@ bool ScreensaverController::has_custom_clock_font() const {
 }
 
 bool ScreensaverController::load_custom_font(int32_t font_size) {
+    if (s_font_dirty_.exchange(false)) {
+        free_custom_font();
+    }
     if (custom_clock_font_) {
         if (custom_clock_font_size_ == font_size) {
             return true;
@@ -257,34 +273,97 @@ void ScreensaverController::free_custom_font() {
         clock_font_buffer_ = nullptr;
     }
     clock_font_size_ = 0;
+    cached_w_ref_horiz_ = 0.0f;
+    cached_w_ref_stacked_ = 0.0f;
+}
+
+void ScreensaverController::refresh_clock_settings(bool force) {
+    const uint32_t now = millis();
+    if (!force && clock_cfg_.valid && !s_settings_dirty_.load() &&
+        (now - clock_cfg_.loaded_at_ms < 30000U)) {
+        return;
+    }
+    s_settings_dirty_.store(false);
+    clock_cfg_.loaded_at_ms = now;
+    clock_cfg_.valid = true;
+
+    Preferences preferences;
+    if (!preferences.begin("screensaver", true)) {
+        return;
+    }
+    const String layout = preferences.getString("clock_layout", "horizontal");
+    clock_cfg_.layout = (layout == "stacked" || layout == "horizontal") ? layout : "horizontal";
+
+    const String pos = preferences.getString("clock_pos", "center");
+    clock_cfg_.position = (pos == "top" || pos == "bottom" || pos == "center" || pos == "custom") ? pos : "center";
+
+    uint8_t y = preferences.getUChar("clock_pos_y", 50);
+    if (pos == "top") y = 15;
+    else if (pos == "bottom") y = 85;
+    else if (pos == "center") y = 50;
+    else if (y > 100) y = 100;
+    clock_cfg_.pos_y = y;
+
+    uint8_t sp = preferences.getUChar("clock_spacing", 100);
+    if (sp < 50 || sp > 180) sp = 100;
+    clock_cfg_.spacing = sp;
+
+    uint8_t sc = preferences.getUChar("clock_scale", 100);
+    if (sc < 50 || sc > 250) sc = 100;
+    clock_cfg_.scale = sc;
+
+    String hex = preferences.getString("clock_color", "#FFFFFF");
+    if (hex.startsWith("#")) hex = hex.substring(1);
+    uint32_t color_val = 0xFFFFFF;
+    if (hex.length() == 6) {
+        char* endptr = nullptr;
+        unsigned long parsed = strtoul(hex.c_str(), &endptr, 16);
+        if (endptr && *endptr == '\0') color_val = static_cast<uint32_t>(parsed);
+    }
+    clock_cfg_.color = color_val;
+
+    const String font = preferences.getString("clock_font", "montserrat");
+    const String sz = preferences.getString("clock_size", "auto");
+    preferences.end();
+
+    clock_cfg_.font = (font == "custom" && has_custom_clock_font()) ? "custom" : "montserrat";
+    clock_cfg_.size = (sz == "small" || sz == "medium" || sz == "large" ||
+                       sz == "xlarge" || sz == "huge" || sz == "custom" || sz == "auto")
+                          ? sz
+                          : "auto";
 }
 
 int32_t ScreensaverController::calculate_fitted_custom_font_size(const String& layout, const String& size_choice, uint8_t scale_percent) {
 #if LV_USE_TINY_TTF
     constexpr int32_t kRefSize = 100;
-    if (!load_custom_font(kRefSize) || !custom_clock_font_) {
-        return (layout == "stacked") ? 160 : 80;
-    }
-    if (custom_clock_font_size_ != kRefSize) {
-        lv_tiny_ttf_set_size(custom_clock_font_, kRefSize);
-        custom_clock_font_size_ = kRefSize;
-    }
-
     const bool is_stacked = (layout == "stacked");
-    const char* sample_text = is_stacked ? "88" : "88:88";
-    lv_point_t size_res = {0, 0};
-    lv_text_get_size(&size_res, sample_text, custom_clock_font_, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    float& cached_w_ref = is_stacked ? cached_w_ref_stacked_ : cached_w_ref_horiz_;
 
-    if (size_res.x <= 0) {
-        lv_text_get_size(&size_res, is_stacked ? "00" : "00:00", custom_clock_font_, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    }
-    if (size_res.x <= 0) {
-        return is_stacked ? 160 : 80;
+    if (s_font_dirty_.load()) {
+        free_custom_font();
     }
 
-    const float w_ref = static_cast<float>(size_res.x);
-    (void)size_res; // h_ref not needed
+    if (cached_w_ref <= 0.0f) {
+        if (!load_custom_font(kRefSize) || !custom_clock_font_) {
+            return is_stacked ? 160 : 80;
+        }
+        if (custom_clock_font_size_ != kRefSize) {
+            lv_tiny_ttf_set_size(custom_clock_font_, kRefSize);
+            custom_clock_font_size_ = kRefSize;
+        }
+        const char* sample_text = is_stacked ? "88" : "88:88";
+        lv_point_t size_res = {0, 0};
+        lv_text_get_size(&size_res, sample_text, custom_clock_font_, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        if (size_res.x <= 0) {
+            lv_text_get_size(&size_res, is_stacked ? "00" : "00:00", custom_clock_font_, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        }
+        if (size_res.x <= 0) {
+            return is_stacked ? 160 : 80;
+        }
+        cached_w_ref = static_cast<float>(size_res.x);
+    }
 
+    const float w_ref = cached_w_ref;
     int32_t target_size = 0;
     if (size_choice == "auto") {
         if (is_stacked) {
@@ -317,8 +396,6 @@ int32_t ScreensaverController::calculate_fitted_custom_font_size(const String& l
         target_size = std::clamp(target_size, (int32_t)30, (int32_t)240);
     }
 
-    lv_tiny_ttf_set_size(custom_clock_font_, target_size);
-    custom_clock_font_size_ = target_size;
     return target_size;
 #else
     return (layout == "stacked") ? 160 : 80;
@@ -572,12 +649,11 @@ void ScreensaverController::update_builtin() {
 }
 
 bool ScreensaverController::load_image() {
-    if (image_buffer_ != nullptr && !s_image_dirty_) {
+    if (image_buffer_ != nullptr && !s_image_dirty_.load()) {
         return true;
     }
-    if (image_buffer_ != nullptr && s_image_dirty_) {
+    if (image_buffer_ != nullptr && s_image_dirty_.exchange(false)) {
         free_image();
-        s_image_dirty_ = false;
     }
 
 #if defined(SMART_GRIND_SIM)
@@ -618,7 +694,7 @@ bool ScreensaverController::load_image() {
         return false;
     }
 
-    s_image_dirty_ = false;
+    s_image_dirty_.store(false);
     return true;
 }
 
@@ -641,12 +717,20 @@ bool ScreensaverController::create_clock() {
     minutes_label_ = lv_label_create(overlay_screen_);
     if (!minutes_label_) return false;
 
-    const String layout = selected_clock_layout();
-    clock_font_choice_ = selected_clock_font();
-    clock_size_choice_ = selected_clock_size();
-    const lv_font_t* font = resolve_clock_font(layout, clock_font_choice_, clock_size_choice_, selected_clock_scale());
+    refresh_clock_settings(true);
+    last_hour_ = -1;
+    last_min_ = -1;
+    last_layout_ = "";
+    last_pos_y_ = 255;
+    last_spacing_ = 255;
+    last_rendered_font_size_ = 0;
 
-    clock_color_ = selected_clock_color();
+    const String& layout = clock_cfg_.layout;
+    clock_font_choice_ = clock_cfg_.font;
+    clock_size_choice_ = clock_cfg_.size;
+    const lv_font_t* font = resolve_clock_font(layout, clock_font_choice_, clock_size_choice_, clock_cfg_.scale);
+
+    clock_color_ = clock_cfg_.color;
     lv_obj_t* labels[] = {colon_label_, hours_label_, minutes_label_};
     for (lv_obj_t* lbl : labels) {
         lv_obj_set_style_text_font(lbl, font, 0);
@@ -696,39 +780,50 @@ void ScreensaverController::update_clock() {
         return;
     }
 
-    char h_str[4];
-    char m_str[4];
-    snprintf(h_str, sizeof(h_str), "%02d", timeinfo.tm_hour);
-    snprintf(m_str, sizeof(m_str), "%02d", timeinfo.tm_min);
-    lv_label_set_text(hours_label_, h_str);
-    lv_label_set_text(minutes_label_, m_str);
+    refresh_clock_settings(false);
 
-    const String layout = selected_clock_layout();
-    const String pos = selected_clock_position();
-    const String font_choice = selected_clock_font();
-    const String size_choice = selected_clock_size();
-    const uint8_t scale_percent = selected_clock_scale();
+    const String& layout = clock_cfg_.layout;
+    const String& font_choice = clock_cfg_.font;
+    const String& size_choice = clock_cfg_.size;
+    const uint8_t scale_percent = clock_cfg_.scale;
+    const uint8_t pos_y = clock_cfg_.pos_y;
+    const uint8_t spacing = clock_cfg_.spacing;
 
     const lv_font_t* font = resolve_clock_font(layout, font_choice, size_choice, scale_percent);
     const bool font_changed = (lv_obj_get_style_text_font(hours_label_, LV_PART_MAIN) != font) ||
                               (font_choice != clock_font_choice_) ||
                               (size_choice != clock_size_choice_) ||
                               (custom_clock_font_ && custom_clock_font_size_ != last_rendered_font_size_);
+    const bool layout_changed = (layout != last_layout_);
+    const bool time_changed = (timeinfo.tm_hour != last_hour_) || (timeinfo.tm_min != last_min_);
+    const bool geom_changed = font_changed || layout_changed || time_changed ||
+                              (pos_y != last_pos_y_) || (spacing != last_spacing_);
+
     clock_font_choice_ = font_choice;
     clock_size_choice_ = size_choice;
-    if (font_changed) {
-        last_rendered_font_size_ = custom_clock_font_size_;
-        lv_obj_set_style_text_font(colon_label_, font, 0);
-        lv_obj_set_style_text_font(hours_label_, font, 0);
-        lv_obj_set_style_text_font(minutes_label_, font, 0);
-        lv_obj_refresh_style(colon_label_, LV_PART_ANY, LV_STYLE_PROP_ANY);
-        lv_obj_refresh_style(hours_label_, LV_PART_ANY, LV_STYLE_PROP_ANY);
-        lv_obj_refresh_style(minutes_label_, LV_PART_ANY, LV_STYLE_PROP_ANY);
-        lv_obj_invalidate(colon_label_);
-        lv_obj_invalidate(hours_label_);
-        lv_obj_invalidate(minutes_label_);
+
+    char h_str[4];
+    char m_str[4];
+    if (time_changed || font_changed) {
+        snprintf(h_str, sizeof(h_str), "%02d", timeinfo.tm_hour);
+        snprintf(m_str, sizeof(m_str), "%02d", timeinfo.tm_min);
         lv_label_set_text(hours_label_, h_str);
         lv_label_set_text(minutes_label_, m_str);
+    }
+
+    if (font_changed || layout_changed) {
+        last_rendered_font_size_ = custom_clock_font_size_;
+        if (font_changed) {
+            lv_obj_set_style_text_font(colon_label_, font, 0);
+            lv_obj_set_style_text_font(hours_label_, font, 0);
+            lv_obj_set_style_text_font(minutes_label_, font, 0);
+            lv_obj_refresh_style(colon_label_, LV_PART_ANY, LV_STYLE_PROP_ANY);
+            lv_obj_refresh_style(hours_label_, LV_PART_ANY, LV_STYLE_PROP_ANY);
+            lv_obj_refresh_style(minutes_label_, LV_PART_ANY, LV_STYLE_PROP_ANY);
+            lv_obj_invalidate(colon_label_);
+            lv_obj_invalidate(hours_label_);
+            lv_obj_invalidate(minutes_label_);
+        }
         if (layout == "stacked") {
             lv_obj_set_style_text_align(hours_label_, LV_TEXT_ALIGN_CENTER, 0);
             lv_obj_set_style_text_align(minutes_label_, LV_TEXT_ALIGN_CENTER, 0);
@@ -740,7 +835,7 @@ void ScreensaverController::update_clock() {
         }
     }
 
-    const uint32_t new_color = selected_clock_color();
+    const uint32_t new_color = clock_cfg_.color;
     if (new_color != clock_color_) {
         clock_color_ = new_color;
         const lv_color_t color = lv_color_hex(clock_color_);
@@ -748,6 +843,16 @@ void ScreensaverController::update_clock() {
         lv_obj_set_style_text_color(hours_label_, color, 0);
         lv_obj_set_style_text_color(minutes_label_, color, 0);
     }
+
+    if (!geom_changed) {
+        return;
+    }
+
+    last_hour_ = timeinfo.tm_hour;
+    last_min_ = timeinfo.tm_min;
+    last_layout_ = layout;
+    last_pos_y_ = pos_y;
+    last_spacing_ = spacing;
 
     // Subtle burn-in shift based on current minute (orbit pattern ±2 px)
     static const int8_t shift_x[] = {0, 2, -2, 1, -1, 2, -2, 0};
@@ -760,12 +865,10 @@ void ScreensaverController::update_clock() {
         lv_obj_remove_flag(minutes_label_, LV_OBJ_FLAG_HIDDEN);
 
         const int32_t line_h = font ? font->line_height : 160;
-        const uint8_t spacing = selected_clock_spacing();
         int16_t half_gap = static_cast<int16_t>(line_h * 0.52f * (spacing / 100.0f));
         if (half_gap < 30) half_gap = 30;
         if (half_gap > 160) half_gap = 160;
 
-        const uint8_t pos_y = selected_clock_pos_y();
         const int16_t offset_y = static_cast<int16_t>((static_cast<int>(pos_y) - 50) * 2.0f);
         const int16_t hours_y = -half_gap + offset_y;
         const int16_t minutes_y = half_gap + offset_y;
@@ -777,14 +880,10 @@ void ScreensaverController::update_clock() {
         lv_obj_remove_flag(hours_label_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(minutes_label_, LV_OBJ_FLAG_HIDDEN);
 
-        const uint8_t pos_y = selected_clock_pos_y();
         const int16_t base_y = static_cast<int16_t>((static_cast<int>(pos_y) - 50) * 3.4f);
 
         lv_obj_align(colon_label_, LV_ALIGN_CENTER, shift_x[idx], base_y + shift_y[idx]);
-
-        lv_obj_update_layout(colon_label_);
-        lv_obj_update_layout(hours_label_);
-        lv_obj_update_layout(minutes_label_);
+        lv_obj_update_layout(overlay_screen_);
 
         lv_obj_align_to(hours_label_, colon_label_, LV_ALIGN_OUT_LEFT_MID, -2, 0);
         lv_obj_align_to(minutes_label_, colon_label_, LV_ALIGN_OUT_RIGHT_MID, 2, 0);

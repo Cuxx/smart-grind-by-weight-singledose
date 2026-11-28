@@ -392,7 +392,11 @@
 
     /** - 1: Print log with 'printf';
      * - 0: User needs to register a callback with `lv_log_register_print_cb()`. */
+#if !defined(SMART_GRIND_SIM)
+    #define LV_LOG_PRINTF 0
+#else
     #define LV_LOG_PRINTF 1
+#endif
 
     /** Set callback to print logs.
      * E.g `my_print`. The prototype should be `void my_print(lv_log_level_t level, const char * buf)`.
@@ -432,8 +436,13 @@
 #define LV_USE_ASSERT_OBJ           0   /**< Check the object's type and existence (e.g. not deleted). (Slow) */
 
 /** Add a custom handler when assert happens e.g. to restart MCU. */
+#if !defined(SMART_GRIND_SIM)
+#define LV_ASSERT_HANDLER_INCLUDE "lvgl_assert_handler.h"
+#define LV_ASSERT_HANDLER sg_lv_assert_handler(__FILE__, __LINE__);
+#else
 #define LV_ASSERT_HANDLER_INCLUDE <stdint.h>
 #define LV_ASSERT_HANDLER while(1);     /**< Halt by default */
+#endif
 
 /*-------------
  * Debug

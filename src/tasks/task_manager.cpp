@@ -12,6 +12,7 @@
 #include "../hardware/WeightSensor.h"
 #include "../hardware/grinder.h"
 #include "../logging/grind_logging.h"
+#include "../logging/diagnostic_log.h"
 #include "../config/constants.h"
 #include <esp_task_wdt.h>
 #include <Arduino.h>
@@ -430,12 +431,22 @@ void TaskManager::ui_render_task_impl() {
     const TickType_t xFrequency = pdMS_TO_TICKS(SYS_TASK_UI_INTERVAL_MS);
     
     LOG_BLE("UI Render Task started on Core %d\n", xPortGetCoreID());
+    bool wdt_registered = (esp_task_wdt_add(nullptr) == ESP_OK);
     
     while (true) {
+        if (ota_suspended) {
+            if (wdt_registered) {
+                esp_task_wdt_delete(nullptr);
+                wdt_registered = false;
+            }
+        } else if (!wdt_registered) {
+            wdt_registered = (esp_task_wdt_add(nullptr) == ESP_OK);
+        }
         uint32_t start_time = millis();
 
         // Process queued UI events from Core 0 here to ensure
         // all LVGL interactions happen on the UI task context
+        diagnostic_set_ui_stage(static_cast<uint8_t>(DiagnosticUiStage::UI_EVENTS));
         if (grind_controller) {
             grind_controller->process_queued_ui_events();
         }
@@ -445,6 +456,7 @@ void TaskManager::ui_render_task_impl() {
         // TODO: Process touch events from queue and update UI
 
         // UI logic and display updates (separated from touch input)
+        diagnostic_set_ui_stage(static_cast<uint8_t>(DiagnosticUiStage::UI_MANAGER));
         if (ui_manager) {
             // Drain BLE UI status messages here to keep LVGL single-threaded
             if (bluetooth_manager) {
@@ -461,6 +473,8 @@ void TaskManager::ui_render_task_impl() {
         if (hardware_manager) {
             hardware_manager->get_display()->update();
         }
+        diagnostic_set_ui_stage(static_cast<uint8_t>(DiagnosticUiStage::IDLE));
+        if (wdt_registered) esp_task_wdt_reset();
         
         uint32_t end_time = millis();
         record_task_timing(2, start_time, end_time); // Task index 2 for UI render
@@ -486,7 +500,7 @@ void TaskManager::bluetooth_task_impl() {
         }
         
         uint32_t end_time = millis();
-        record_task_timing(4, start_time, end_time); // Task index 4 for bluetooth
+        record_task_timing(3, start_time, end_time); // Task index 3 for bluetooth
         
         // Use vTaskDelayUntil for predictable timing
         vTaskDelayUntil(&xLastWakeTime, xFrequency);

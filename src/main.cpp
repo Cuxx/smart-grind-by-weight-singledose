@@ -99,7 +99,11 @@ void setup() {
         case ESP_RST_SDIO: rr_str = "SDIO"; break;
         default: break;
     }
-    LOG_BLE("[STARTUP] Reset reason: %s (%d)\n", rr_str, rr);
+    diagnostic_init_boot_breadcrumbs();
+    LOG_BLE("[STARTUP] Reset reason: %s (%d) | prev_ui_stage=%u | prev_lv_assert=%s\n",
+            rr_str, rr,
+            static_cast<unsigned>(diagnostic_get_last_boot_ui_stage()),
+            diagnostic_get_last_lv_assert()[0] ? diagnostic_get_last_lv_assert() : "none");
     
     
     // Early startup heartbeat - helps capture initialization sequence

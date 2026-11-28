@@ -36,6 +36,12 @@ public:
     /// Invalidate cached image buffer in PSRAM (e.g. after new upload or delete)
     static void invalidate_image_cache();
 
+    /// Invalidate cached custom font buffer (e.g. after new upload or delete)
+    static void invalidate_font_cache();
+
+    /// Invalidate cached clock settings (e.g. after web settings save)
+    static void invalidate_settings_cache();
+
     /// Free any cached image buffer in PSRAM
     void free_image();
 
@@ -76,6 +82,29 @@ private:
     size_t clock_font_size_ = 0;
     lv_font_t* custom_clock_font_ = nullptr;
     int32_t custom_clock_font_size_ = 0;
+    float cached_w_ref_horiz_ = 0.0f;
+    float cached_w_ref_stacked_ = 0.0f;
+
+    struct ClockSettingsCache {
+        String layout = "horizontal";
+        String position = "center";
+        uint8_t pos_y = 50;
+        uint8_t spacing = 100;
+        uint8_t scale = 100;
+        uint32_t color = 0xFFFFFF;
+        String font = "montserrat";
+        String size = "auto";
+        uint32_t loaded_at_ms = 0;
+        bool valid = false;
+    } clock_cfg_;
+
+    int last_hour_ = -1;
+    int last_min_ = -1;
+    String last_layout_;
+    uint8_t last_pos_y_ = 255;
+    uint8_t last_spacing_ = 255;
+
+    void refresh_clock_settings(bool force = false);
 
     bool has_custom_image() const;
     bool has_custom_clock_font() const;
