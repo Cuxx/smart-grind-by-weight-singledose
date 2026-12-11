@@ -241,10 +241,10 @@ grinder.
     only when either Clock design is selected.
   - **Clock (Black)**: Large time display on an AMOLED solid black background. When Wi-Fi is unavailable or NTP time has not synchronized, the screen stays cleanly black.
   - **Clock (Custom)**: Overlays the large clock on your uploaded custom image. When unsynchronized, it displays the image cleanly without the time.
-  - **Clock Layout**: Choose between `Horizontal (HH:MM)` using an 80 px Montserrat Bold font with a stationary colon, or `Stacked (HH / MM)` using a prominent 160 px Montserrat Bold font.
+  - **Clock Layout**: Choose between `Horizontal (HH:MM)` using an 80 px Montserrat Bold font with a stationary colon, or `Stacked (HH / MM)` using a prominent 160 px Montserrat Bold font. When `Stacked (HH / MM)` is selected, the **Line spacing** slider (`60%`–`150%`) adjusts vertical spacing between hours and minutes.
   - **Clock Font**: Choose between the built-in `Montserrat (Default)` font or upload your own `Custom font (.ttf/.otf)`. Supports standard TrueType and OpenType fonts up to 512 KB, dynamically rasterized into PSRAM using LVGL's TinyTTF engine for razor-sharp scaling at 80 px (horizontal) and 160 px (stacked) with graceful fallback.
-  - **Clock Size**: Choose between `Auto (Fit to screen)` (automatically scales custom fonts to fit the screen width with safety margins and boundary check protection) or scaling presets (`Small (70%)`, `Normal`, `Large (130%)`, `Extra large (160%)`, `Huge (200%)`).
-  - **Clock Position**: Choose between `Center`, `Top`, or `Bottom`.
+  - **Clock Size**: Choose between `Auto (Fit to screen)` (automatically scales custom fonts to fit the screen width with safety margins and boundary check protection), scaling presets (`Small (70%)`, `Normal (Default)`, `Large (130%)`, `Extra large (160%)`, `Huge (200%)`), or `Custom (Slider)` with the **Font size scale** slider (`50%`–`250%`).
+  - **Clock Position**: Choose between `Center`, `Top`, `Bottom`, or `Custom (Slider)` with the **Clock height** slider (`0%`–`100%`).
   - **Clock Colour**: Choose any custom HEX colour or select from AMOLED-tailored presets (White, Amber, Warm Gold, Ice Cyan, Mint, Coral) with zero rendering overhead.
   - **Test screensaver**: Tap **Test screensaver** in the web interface to instantly activate the screensaver on the physical display. Touching the panel or changing weight on the scale restores normal operation.
   - **Timezone**: Select your city or region from the WebUI list, or tap

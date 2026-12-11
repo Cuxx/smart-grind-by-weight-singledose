@@ -6,6 +6,27 @@ line. Earlier release history remains available in the original project's
 
 ## [Unreleased]
 
+## [1.6.6] - 2026-12-11
+
+### Grinding & Calibration
+- **Automatic Coast Calibration**: Added adaptive coast calibration with skip-reason indicators, unlogged-session banner, and slider feedback, plus expanded grind history retention.
+- **Single Dose History Toggle**: Added configurable single-dose history logging integrated with auto-coast lock behavior.
+- **Expanding Disc Grind Animation**: Added concentric disc grind animations (`Disc (Ring)`, `Disc (Solid)`, and presets), an interactive Preview demo mode on the display, a bold 60 px weight readout, and reliable completion-state resets after demos.
+
+### Display, Touch & Stability
+- **Touch Hardware Reset & Active Mode Locking**: Added V2/V1.1 GPIO 8 (`TP_RST`) hardware reset control, locked FT3168 registers (`DEV_MODE`, `ID_G_CTRL`, `PMODE`) in Active mode, enabled I2C ACK checks, and added periodic 10 s health checks with automatic bus recovery and exponential backoff (10 s–300 s). Scoped V1 health checks to avoid unnecessary `i2c_master` teardowns when `chip_id` reads `0x00`.
+- **UI Watchdog, LVGL Assert Guard & Crash Breadcrumbs**: Subscribed the `UIRender` task to `esp_task_wdt`, replaced silent LVGL assert spins on firmware with logged restarts and `RTC_NOINIT_ATTR` stage/assert breadcrumbs (`ui_stage`, `last_crash_stage`, `lv_assert` in `/api/v1/status`), forwarded LVGL logs to `/api/v1/logs`, and ensured V1 display flushes always complete cleanly.
+- **UI & Menu Performance**: Switched V1 to direct DMA draw buffering, added kinetic scroll glide, 60 Hz single-dose updates, touch gesture scrolling improvements, 60 s menu inactivity auto-return, and 80 Hz live diagnostics updates scoped to the active submenu without false noise alerts.
+- **Telemetry & Task Fixes**: Exposed `touch` and `display` diagnostics in `/api/v1/status` and fixed Bluetooth heartbeat task labeling.
+
+### Screensaver & Clock Customization
+- **Reliable Idle & Wake Handling**: Prevented screensaver activation during active grinds, completion screens, and menus; fixed stale touch lift-up flags and idle register false wakes; added median-of-3 ADC spike rejection, configurable wake-on-weight sensitivity (`Off` / `10 g` / `3 g` / `1 g`), single-tap wake consumption, `LOG_BLE` wake logging, and overlay transition guards.
+- **Clock Scaling, Positioning & Spacing**: Added Clock Size modes (`Auto`, presets `70%`–`200%`, and `Custom` slider `50%`–`250%`), Clock Position modes (`Center`, `Top`, `Bottom`, and `Custom` vertical slider `0%`–`100%`), and Stacked Line Spacing (`60%`–`150%`) with dynamic gap scaling.
+- **Screensaver Render & Font Caching**: Eliminated per-second NVS reads, TinyTTF re-rasterization thrashing, and redundant layout updates, and invalidated font/settings caches immediately on web upload or delete.
+
+### WebUI & Diagnostics
+- **Lifetime Statistics & UI Polish**: Added the WebUI Lifetime Statistics page, context-sensitive settings visibility, improved timezone selection, brightness slider persistence, and CI Web Flasher build/deploy workflow updates.
+
 ## [1.6.6-beta.6] - 2026-11-26
 
 ### Display & Touch Stability
@@ -533,3 +554,8 @@ fixes described above.
 [1.6.5]: https://github.com/Cuxx/smart-grind-by-weight-singledose/releases/tag/v1.6.5
 [1.6.6-beta.1]: https://github.com/Cuxx/smart-grind-by-weight-singledose/releases/tag/v1.6.6-beta.1
 [1.6.6-beta.2]: https://github.com/Cuxx/smart-grind-by-weight-singledose/releases/tag/v1.6.6-beta.2
+[1.6.6-beta.3]: https://github.com/Cuxx/smart-grind-by-weight-singledose/releases/tag/v1.6.6-beta.3
+[1.6.6-beta.4]: https://github.com/Cuxx/smart-grind-by-weight-singledose/releases/tag/v1.6.6-beta.4
+[1.6.6-beta.5]: https://github.com/Cuxx/smart-grind-by-weight-singledose/releases/tag/v1.6.6-beta.5
+[1.6.6-beta.6]: https://github.com/Cuxx/smart-grind-by-weight-singledose/releases/tag/v1.6.6-beta.6
+[1.6.6]: https://github.com/Cuxx/smart-grind-by-weight-singledose/releases/tag/v1.6.6
